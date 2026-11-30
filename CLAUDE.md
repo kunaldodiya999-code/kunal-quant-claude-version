@@ -34,6 +34,11 @@
   Long Speed crosses above +0.5 -> BUY CE; Short Speed crosses above +0.5 -> BUY PE.
   Arrow = cross above trigger AND speed > signal AND speed > 0 (Pine `ta.crossover`).
   Everything else silent until the owner says otherwise.
+- Order-flow Pine (owner 30 Nov 2026, from an ATAS video): `indicators/orderflow/HVN_Profile.pine` (today / last N bars
+  profile, top 3 HVN zones with volume, whole profile right) + `Heavy_Absorption.pine` (volume >= 2.5x avg + rejection
+  wick or small body at new low/high; red circle at lows, green at highs, volume number, alerts). Python twin
+  orderflow.py, tests/test_orderflow_indicators.py. MBO DOM is impossible in Pine (no order book). For Dhan
+  tradingcharts.co (owner: Pine) / TradingView. Index has no volume -> futures chart.
 - Bearish signal = BUY PUT (long premium). Never short-sell options.
 
 ## Other locked things

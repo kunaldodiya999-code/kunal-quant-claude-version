@@ -1,0 +1,63 @@
+//@version=6
+indicator("Heavy Absorption", shorttitle="Absorption", overlay=true, max_labels_count=500)
+
+// ============================================================================
+// HEAVY ABSORPTION  (owner, 30 Nov 2026 - idea from an ATAS order-flow video; our own version for Pine charts)
+// ============================================================================
+//
+// Absorption = a LOT of volume traded but price did not go further: the other side's limit orders soaked it up.
+// Pine has no bid / ask (order-flow) data, so it is found from the candle itself:
+//   * HEAVY: volume at least `mult` x the average of the previous `len` candles;
+//   * AT A LOW (selling absorbed by buyers): a long lower wick (at least `wickMin` of the range) and the close in the
+//     upper half, OR (setting) a small body (at most `bodyMax` of the range) at a new low of the last `swingLen` bars;
+//   * AT A HIGH (buying absorbed by sellers): the mirror image.
+// Drawn like the video: a circle at the wick (red at lows = selling absorbed, green at highs = buying absorbed),
+// bigger for bigger volume, with the volume number. Alerts are available for both.
+// Best used together with HVN Profile: absorption INSIDE an HVN zone is the setup shown in the video.
+// Drawing / study tool only: it places no orders.
+// ============================================================================
+
+grpA = "ABSORPTION"
+len = input.int(20, "Average volume over (candles)", minval=2, group=grpA)
+mult = input.float(2.5, "Heavy = volume at least x times the average", minval=1.0, step=0.1, group=grpA)
+wickMin = input.float(0.5, "Rejection wick at least (share of the candle's range)", minval=0.1, maxval=0.95, step=0.05, group=grpA)
+useBody = input.bool(true, "Also count small-body candles at a new low / high (effort without result)", group=grpA)
+bodyMax = input.float(0.3, "Small body = at most (share of the range)", minval=0.05, maxval=0.9, step=0.05, group=grpA)
+swingLen = input.int(5, "New low / high of the last (candles)", minval=2, group=grpA)
+onlyClosed = input.bool(true, "Only on closed candles (no repainting)", group=grpA)
+
+grpS = "LOOK"
+showNum = input.bool(true, "Show the volume number", group=grpS)
+colLow = input.color(color.new(#f23645, 55), "Circle at lows (selling absorbed)", group=grpS)
+colHigh = input.color(color.new(#089981, 55), "Circle at highs (buying absorbed)", group=grpS)
+
+avgV = ta.sma(volume, len)[1]
+rng = high - low
+body = math.abs(close - open)
+lowerWick = math.min(open, close) - low
+upperWick = high - math.max(open, close)
+relVol = avgV > 0 ? volume / avgV : 0.0
+heavy = rng > 0 and relVol >= mult
+newLow = low <= ta.lowest(low, swingLen)[1]
+newHigh = high >= ta.highest(high, swingLen)[1]
+atLow = heavy and ((lowerWick >= rng * wickMin and close >= low + rng * 0.5) or (useBody and body <= rng * bodyMax and newLow and lowerWick >= upperWick))
+atHigh = heavy and ((upperWick >= rng * wickMin and close <= high - rng * 0.5) or (useBody and body <= rng * bodyMax and newHigh and upperWick > lowerWick))
+ready = onlyClosed ? barstate.isconfirmed : true
+sz = relVol >= 5 ? size.large : relVol >= 3.5 ? size.normal : size.small
+
+if ready and atLow
+    label.new(bar_index, low, "", yloc=yloc.price, style=label.style_circle, color=colLow, size=sz,
+         tooltip="Selling absorbed: volume " + str.tostring(volume, format.volume) + " = " + str.tostring(relVol, "#.0") + "x average")
+    if showNum
+        label.new(bar_index, low, str.tostring(volume, format.volume), yloc=yloc.price, style=label.style_none,
+             textcolor=color.white, size=size.tiny)
+if ready and atHigh
+    label.new(bar_index, high, "", yloc=yloc.price, style=label.style_circle, color=colHigh, size=sz,
+         tooltip="Buying absorbed: volume " + str.tostring(volume, format.volume) + " = " + str.tostring(relVol, "#.0") + "x average")
+    if showNum
+        label.new(bar_index, high, str.tostring(volume, format.volume), yloc=yloc.price, style=label.style_none,
+             textcolor=color.white, size=size.tiny)
+
+alertcondition(ready and atLow, "Selling absorbed at a low", "Heavy absorption at a low on {{ticker}} ({{interval}})")
+alertcondition(ready and atHigh, "Buying absorbed at a high", "Heavy absorption at a high on {{ticker}} ({{interval}})")
+plot(na, "hidden", display=display.none)
