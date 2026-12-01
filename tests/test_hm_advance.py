@@ -1,0 +1,60 @@
+"""HM advance system (Hilega-Milega based) - Pine file and its Python twin."""
+
+import math
+from pathlib import Path
+
+import pytest
+
+from indicators.hm_advance.hm import bar_colour, divergences, ema, price_for, rsi_parts, state, wma
+
+PINE = Path(__file__).resolve().parents[1] / "indicators" / "hm_advance" / "HM_Advance_System.pine"
+
+
+def wave(n=200):
+    return [100 + 5 * math.sin(i / 6) + 0.05 * i for i in range(n)]
+
+
+def test_reverse_rsi_gives_the_price_that_hits_the_level():
+    closes = wave()
+    for level in (80, 60, 50, 40, 20):
+        r, up, dn = rsi_parts(closes)
+        p = price_for(level, closes[-1], up[-1], dn[-1])
+        r2, _, _ = rsi_parts(closes + [p])
+        assert r2[-1] == pytest.approx(level, abs=1e-6)
+
+
+def test_averages_match_tradingview_definitions():
+    assert wma([1.0, 2.0, 3.0], 3)[-1] == pytest.approx((1 + 4 + 9) / 6)
+    e = ema([1.0, 2.0, 3.0, 4.0], 3)
+    assert e[2] == pytest.approx(2.0) and e[3] == pytest.approx(4 * 0.5 + 2 * 0.5)
+    r, _, _ = rsi_parts([float(i) for i in range(1, 30)])
+    assert r[-1] == pytest.approx(100.0)                      # only rises -> RSI 100
+
+
+def test_states_and_candle_colours():
+    assert state(65, 60, 55) == "bull" and state(35, 40, 45) == "bear" and state(50, 55, 45) == "mixed"
+    assert bar_colour("RSI 50 & HM crossover", 55, 52, 50) == "bull"
+    assert bar_colour("RSI 50 & HM crossover", 45, 47, 50) == "bear"
+    assert bar_colour("RSI 50 & HM crossover", 55, 47, 50) == "weak"
+    assert bar_colour("RSI, EMA & WMA crossover", 48, 52, 50) == "weak"
+    assert bar_colour("Off", 55, 52, 50) == "off"
+
+
+def test_regular_bullish_divergence_found():
+    # price makes a lower low while the RSI makes a higher low
+    rsi = [50.0] * 10 + [30, 28, 25, 28, 30] + [50.0] * 12 + [35, 33, 31, 33, 35] + [50.0] * 12
+    lows = [100.0] * 10 + [96, 95, 94, 95, 96] + [100.0] * 12 + [95, 94, 92, 94, 95] + [100.0] * 12
+    found = divergences(rsi, [x + 1 for x in lows], lows, left=3, right=3)
+    assert (29, "Bull") in found
+
+
+def test_pine_has_the_owner_defaults_and_no_orders():
+    s = PINE.read_text(encoding="utf-8")
+    for text in ('indicator("HM advance system"', 'input.timeframe("15"', 'input.int(9, "RSI"', 'input.int(3, "EMA"',
+                 'input.int(21, "WMA"', 'input.int(21, "VWMA"', 'input.float(60, "Upper"', 'input.float(40, "Lower"',
+                 'input.int(30, "Number of HTF bars', 'input.int(5, "HTF candle body width', 'input.int(15, "Gap',
+                 'input.int(9, "Pivot right"', 'input.int(60, "Bars between pivots', "force_overlay=true",
+                 '"RSI 50 & HM crossover", "Colour the price candles by"', "Fill opacity %", "Line opacity %",
+                 '"H Bull"', '"H Bear"', "//@version=6"):
+        assert text in s, text
+    assert "strategy(" not in s

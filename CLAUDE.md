@@ -39,6 +39,10 @@
   wick or small body at new low/high; red circle at lows, green at highs, volume number, alerts). Python twin
   orderflow.py, tests/test_orderflow_indicators.py. MBO DOM is impossible in Pine (no order book). For Dhan
   tradingcharts.co (owner: Pine) / TradingView. Index has no volume -> futures chart.
+- HM advance system (owner 1 Dec 2026, Hilega-Milega idea of NK Stock Talk + "#BelieveX2" features):
+  `indicators/hm_advance/HM_Advance_System.pine` (RSI 9 / EMA 3 / WMA 21 / VWMA 21, colour + fill vs 50, 60/40,
+  HTF 15m candles + price EMA on the PRICE chart via force_overlay and HTF HM in the pane, bar colours 2 modes,
+  reverse-RSI price labels, table, divergences 9/9 range 0-60, opacity inputs). Twin hm.py, tests/test_hm_advance.py.
 - Bearish signal = BUY PUT (long premium). Never short-sell options.
 
 ## Other locked things
