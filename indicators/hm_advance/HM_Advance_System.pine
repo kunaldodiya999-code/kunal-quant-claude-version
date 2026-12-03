@@ -17,7 +17,8 @@ indicator("HM advance system", shorttitle="HM Adv", overlay=false, max_labels_co
 //   * a small table; RSI divergences: regular and hidden, bullish and bearish;
 //   * opacity (0-100%) for the lines, the fill and the candle colours.
 // Defaults (owner 3 Dec 2026): no input values in the status line, no value labels on the price scale, compact
-// 15-minute block on the right (25 thick-line candles, 1 bar apart = about 27 bars wide, light grey for "mixed" so it shows on black);
+// 15-minute block on the right (previous day's last 5 + all of today, 1 bar apart, about 1 inch after the
+// last candle, bodies 7 px, light grey for "mixed" so it shows on black);
 // H Bull tag green and H Bear tag red at 50% opacity, Bull / Bear tags at 100%.
 // A drawing / study tool: it places no orders.
 // ============================================================================
@@ -30,11 +31,13 @@ htf = input.timeframe("15", "Higher timeframe", group=grpH, display=display.none
 showHtf = input.bool(true, "Show HTF HM & candles", group=grpH, display=display.none)
 showHtfEma = input.bool(true, "Show HTF EMA", group=grpH, display=display.none)
 htfEmaLen = input.int(9, "HTF price EMA length", minval=1, group=grpH, display=display.none)
-htfBars = input.int(25, "Number of HTF bars to show", minval=2, maxval=60, group=grpH, display=display.none)
+htfWhich = input.string("Today + previous day's last candles", "Which HTF candles", options=["Today + previous day's last candles", "Last N candles"], group=grpH, display=display.none)
+prevDayBars = input.int(5, "Previous day's candles to add", minval=0, maxval=30, group=grpH, display=display.none)
+htfBars = input.int(30, "N (when 'Last N candles')", minval=2, maxval=60, group=grpH, display=display.none)
 bodyW = input.int(1, "Bars per HTF candle (spacing)", minval=1, maxval=10, group=grpH, display=display.none)
-bodyPx = input.int(3, "HTF candle body thickness (pixels)", minval=1, maxval=12, group=grpH, display=display.none)
+bodyPx = input.int(7, "HTF candle body thickness (pixels)", minval=1, maxval=12, group=grpH, display=display.none)
 wickW = input.int(1, "HTF candle wick width", minval=1, maxval=4, group=grpH, display=display.none)
-offsetBars = input.int(2, "Gap after the last bar (bars)", minval=0, maxval=100, group=grpH, display=display.none)
+offsetBars = input.int(9, "Gap after the last bar (bars, about 1 inch)", minval=0, maxval=100, group=grpH, display=display.none)
 
 grpB = "CANDLE COLOURS ON THE PRICE CHART"
 bcMode = input.string("RSI 50 & HM crossover", "Colour the price candles by", options=["Off", "RSI, EMA & WMA crossover", "RSI 50 & HM crossover"], group=grpB, display=display.none)
@@ -188,9 +191,12 @@ htfData() =>
     float r = ta.rsi(close, rsiLen)
     float re = ta.ema(r, emaLen)
     float rw = ta.wma(r, wmaLen)
-    [open, high, low, close, ta.ema(close, htfEmaLen), r, re, rw]
+    [open, high, low, close, ta.ema(close, htfEmaLen), r, re, rw, time]
 
-[hO, hH, hL, hC, hE, hR, hRe, hRw] = request.security(syminfo.tickerid, htf, htfData(), lookahead=barmerge.lookahead_off)
+[hO, hH, hL, hC, hE, hR, hRe, hRw, hT] = request.security(syminfo.tickerid, htf, htfData(), lookahead=barmerge.lookahead_off)
+
+dayKey(int t) =>
+    year(t, syminfo.timezone) * 10000 + month(t, syminfo.timezone) * 100 + dayofmonth(t, syminfo.timezone)
 
 var array<float> aO = array.new<float>()
 var array<float> aH = array.new<float>()
@@ -200,6 +206,7 @@ var array<float> aE = array.new<float>()
 var array<float> aR = array.new<float>()
 var array<float> aRe = array.new<float>()
 var array<float> aRw = array.new<float>()
+var array<int> aT = array.new<int>()
 if timeframe.change(htf) and not na(hC[1])
     array.push(aO, hO[1])
     array.push(aH, hH[1])
@@ -209,6 +216,7 @@ if timeframe.change(htf) and not na(hC[1])
     array.push(aR, hR[1])
     array.push(aRe, hRe[1])
     array.push(aRw, hRw[1])
+    array.push(aT, hT[1])
     if array.size(aC) > 60
         array.shift(aO)
         array.shift(aH)
@@ -218,6 +226,7 @@ if timeframe.change(htf) and not na(hC[1])
         array.shift(aR)
         array.shift(aRe)
         array.shift(aRw)
+        array.shift(aT)
 
 pick(array<float> arr, float liveValue, bool live, int j) =>
     live ? liveValue : array.get(arr, j)
@@ -238,7 +247,15 @@ if barstate.islast
     if showHtf and not na(hC)
         int done = array.size(aC)
         int maxCount = math.max(0, int((480 - offsetBars) / bodyW) - 1)
-        int count = math.min(math.min(htfBars - 1, done), maxCount)
+        // which finished candles: today's + the previous day's last few (owner), or simply the last N
+        int start = math.max(0, done - (htfBars - 1))
+        if htfWhich == "Today + previous day's last candles"
+            int today = dayKey(hT)
+            int first = done
+            while first > 0 and dayKey(array.get(aT, first - 1)) == today
+                first -= 1
+            start := math.max(0, first - prevDayBars)
+        int count = math.min(done - start, maxCount)
         int px = na
         float pE = na
         float pR = na
