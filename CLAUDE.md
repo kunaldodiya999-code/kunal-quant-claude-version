@@ -43,8 +43,8 @@
   `indicators/hm_advance/HM_Advance_System.pine` (RSI 9 / EMA 3 / WMA 21 / VWMA 21, colour + fill vs 50, 60/40,
   HTF 15m candles + price EMA on the PRICE chart via force_overlay and HTF HM in the pane, bar colours 2 modes,
   reverse-RSI price labels, table, divergences 9/9 range 0-60, opacity inputs). Twin hm.py, tests/test_hm_advance.py.
-  Owner 3 Dec: HTF block half size (body 2, gap 8); inputs display.none, plots no price-scale labels; tag opacity
-  Bull/Bear 80%, H Bull/H Bear 50%.
+  Owner 3 Dec: HTF candles = thick lines 2 bars apart (body 4 px), gap 4, mixed = light grey #c8ccd4 (not blue);
+  inputs display.none, plots no price-scale labels; tags: Bull/Bear grey 100%, H Bull GREEN / H Bear RED at 50%.
 - Bearish signal = BUY PUT (long premium). Never short-sell options.
 
 ## Other locked things
