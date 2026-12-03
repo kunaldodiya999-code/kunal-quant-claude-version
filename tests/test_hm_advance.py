@@ -52,9 +52,19 @@ def test_pine_has_the_owner_defaults_and_no_orders():
     s = PINE.read_text(encoding="utf-8")
     for text in ('indicator("HM advance system"', 'input.timeframe("15"', 'input.int(9, "RSI"', 'input.int(3, "EMA"',
                  'input.int(21, "WMA"', 'input.int(21, "VWMA"', 'input.float(60, "Upper"', 'input.float(40, "Lower"',
-                 'input.int(30, "Number of HTF bars', 'input.int(5, "HTF candle body width', 'input.int(15, "Gap',
+                 'input.int(30, "Number of HTF bars', 'input.int(2, "HTF candle body width', 'input.int(8, "Gap',
+                 'input.int(80, "Bull / Bear tag opacity %"', 'input.int(50, "H Bull / H Bear tag opacity %"',
                  'input.int(9, "Pivot right"', 'input.int(60, "Bars between pivots', "force_overlay=true",
                  '"RSI 50 & HM crossover", "Colour the price candles by"', "Fill opacity %", "Line opacity %",
                  '"H Bull"', '"H Bear"', "//@version=6"):
         assert text in s, text
     assert "strategy(" not in s
+
+
+def test_owner_defaults_3_dec_no_status_line_inputs_no_price_scale_labels():
+    import re
+    s = PINE.read_text(encoding="utf-8")
+    inputs = [ln for ln in s.splitlines() if re.match(r"^\w+ = input\.\w+\(", ln)]
+    assert inputs and all("display=display.none" in ln for ln in inputs)
+    plots = [ln for ln in s.splitlines() if re.match(r"^(p\w+ = )?plot(shape)?\(", ln)]
+    assert plots and all("display.all - display.price_scale" in ln for ln in plots)
