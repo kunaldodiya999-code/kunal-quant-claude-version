@@ -253,6 +253,13 @@ nextBar(int t, int step) =>
     int n = t + step
     n + step > atClock(n, sessH2, sessM2) ? nextOpen(n) : n
 
+// Pine needs xloc to be a fixed value in each call, so every line has two versions: by time or by bar number
+lineOnPrice(bool byTime, int x1, float y1, int x2, float y2, color col, int w) =>
+    byTime ? line.new(x1, y1, x2, y2, xloc=xloc.bar_time, color=col, width=w, force_overlay=true) : line.new(x1, y1, x2, y2, xloc=xloc.bar_index, color=col, width=w, force_overlay=true)
+
+lineInPane(bool byTime, int x1, float y1, int x2, float y2, color col, int w) =>
+    byTime ? line.new(x1, y1, x2, y2, xloc=xloc.bar_time, color=col, width=w) : line.new(x1, y1, x2, y2, xloc=xloc.bar_index, color=col, width=w)
+
 pick(array<float> arr, float liveValue, bool live, int j) =>
     live ? liveValue : array.get(arr, j)
 
@@ -274,7 +281,6 @@ if barstate.islast
         bool timeMode = candleStyle == STYLE_TIME and timeframe.isintraday
         bool proper = candleStyle == STYLE_PROPER
         int slot = proper ? 2 : 1
-        string xm0 = timeMode ? xloc.bar_time : xloc.bar_index
         int maxCount = timeMode ? 120 : math.max(0, int((480 - offsetBars) / slot) - 1)
         // which finished candles: today's + the previous day's last few (owner), or simply the last N
         int start = math.max(0, done - (htfBars - 1))
@@ -325,7 +331,7 @@ if barstate.islast
             bool hs = r < re and r < rw
             color cc = hb ? colHtfUp : hs ? colHtfDn : colHtfMix
             // price chart: the 15-minute candle and its EMA
-            array.push(htfLines, line.new(xC, h, xC, l, xloc=xm0, color=op(cc, lineOpacity), width=1, force_overlay=true))
+            array.push(htfLines, lineOnPrice(timeMode, xC, h, xC, l, op(cc, lineOpacity), 1))
             float bodyTop = math.max(o, c)
             float bodyBot = math.min(o, c)
             if bodyTop - bodyBot < syminfo.mintick
@@ -340,16 +346,16 @@ if barstate.islast
                 array.push(htfLines, line.new(xC, bodyTop, xC, bodyBot, color=op(cc, lineOpacity), width=bodyPx, force_overlay=true))
             if not na(px)
                 if showHtfEma
-                    array.push(htfLines, line.new(px, pE, xC, e, xloc=xm0, color=op(colHtfEma, lineOpacity), width=2, force_overlay=true))
+                    array.push(htfLines, lineOnPrice(timeMode, px, pE, xC, e, op(colHtfEma, lineOpacity), 2))
                 // this pane: the 15-minute HM
                 color rc = hb ? colUp : hs ? colDn : colMix
-                line rl = line.new(px, pR, xC, r, xloc=xm0, color=op(rc, lineOpacity), width=2)
-                line ml = line.new(px, 50, xC, 50, xloc=xm0, color=op(colLines, levelOpacity), width=1)
+                line rl = lineInPane(timeMode, px, pR, xC, r, op(rc, lineOpacity), 2)
+                line ml = lineInPane(timeMode, px, 50.0, xC, 50.0, op(colLines, levelOpacity), 1)
                 array.push(htfLines, rl)
                 array.push(htfLines, ml)
                 array.push(htfFills, linefill.new(rl, ml, (pR + r) / 2 >= 50 ? op(fillUp, fillOpacity) : op(fillDn, fillOpacity)))
-                array.push(htfLines, line.new(px, pRe, xC, re, xloc=xm0, color=op(colEma, lineOpacity), width=1))
-                array.push(htfLines, line.new(px, pRw, xC, rw, xloc=xm0, color=op(colWma, lineOpacity), width=2))
+                array.push(htfLines, lineInPane(timeMode, px, pRe, xC, re, op(colEma, lineOpacity), 1))
+                array.push(htfLines, lineInPane(timeMode, px, pRw, xC, rw, op(colWma, lineOpacity), 2))
             px := xC
             pE := e
             pR := r

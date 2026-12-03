@@ -93,3 +93,11 @@ def test_future_bar_times_follow_market_hours_python_mirror():
     assert next_bar(fri) == datetime(2026, 12, 4, 15, 24)
     assert next_bar(datetime(2026, 12, 4, 15, 24)) == datetime(2026, 12, 4, 15, 27)
     assert next_bar(datetime(2026, 12, 4, 15, 27)) == datetime(2026, 12, 7, 9, 15)     # Friday close -> Monday
+
+
+def test_xloc_is_never_a_variable():
+    # 3 Dec 2026: "xloc=xm0" (a variable) did not compile on the owner's chart; xloc must be a fixed value
+    import re
+    s = PINE.read_text(encoding="utf-8")
+    for m in re.finditer(r"xloc\s*=\s*([\w.]+)", s):
+        assert m.group(1) in ("xloc.bar_time", "xloc.bar_index"), m.group(0)
