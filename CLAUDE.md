@@ -37,7 +37,10 @@
 - Order-flow Pine (owner 30 Nov 2026, from an ATAS video): `indicators/orderflow/HVN_Profile.pine` (today / last N bars
   profile, top 3 HVN zones with volume, whole profile right) + `Heavy_Absorption.pine` (volume >= 2.5x avg + rejection
   wick or small body at new low/high; red circle at lows, green at highs, volume number, alerts). Python twin
-  orderflow.py, tests/test_orderflow_indicators.py. MBO DOM is impossible in Pine (no order book). For Dhan
+  orderflow.py, tests/test_orderflow_indicators.py. MBO DOM is impossible in Pine (no order book).
+  Footprint_Profile.pine (owner 4 Dec): EXECUTED volume ladder (own code, idea of CandelaCharts' MPL footprint): window
+  visible / today / last N, LTF 1m via request.security_lower_tf, split by close position (default) or colour,
+  sell left / buy right, POC / VAH / VAL, diagonal imbalances x3, NEVER barcolor. Open orders = Kunal Options Desk (FYERS depth). For Dhan
   tradingcharts.co (owner: Pine) / TradingView. Index has no volume -> futures chart.
 - HM advance system (owner 1 Dec 2026, Hilega-Milega idea of NK Stock Talk + "#BelieveX2" features):
   `indicators/hm_advance/HM_Advance_System.pine` (RSI 9 / EMA 3 / WMA 21 / VWMA 21, colour + fill vs 50, 60/40,

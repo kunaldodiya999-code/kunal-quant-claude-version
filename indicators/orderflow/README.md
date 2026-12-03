@@ -6,6 +6,7 @@ They are for TradingView-style charts that accept Pine (TradingView, and Dhan's 
 | File | What it draws |
 |---|---|
 | `HVN_Profile.pine` | Today's (or last N bars') volume profile. The top 3 High Volume Nodes are drawn as orange zones with their volume, plus the whole profile on the right. |
+| `Footprint_Profile.pine` | Executed volume at each price over the visible window, today or the last N bars. SELL bars on the left, BUY on the right, built from 1-minute candles inside each candle. Shows POC, VAH and VAL, diagonal imbalances and the totals with the delta. Your candle colours are not changed. |
 | `Heavy_Absorption.pine` | A circle where very heavy volume traded but price was rejected. Red at lows = selling absorbed; green at highs = buying absorbed. The volume number is shown, and there is an alert for each. |
 
 **Load:** open the chart's Pine editor, paste the whole file, save, and add it to the chart. Do this once per indicator.

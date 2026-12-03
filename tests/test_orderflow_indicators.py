@@ -52,3 +52,23 @@ def test_pine_files_have_the_same_defaults():
                  "input.int(5, \"New low", "label.style_circle", "barstate.isconfirmed", "//@version=6"):
         assert text in absn
     assert "strategy(" not in hvn + absn                        # drawing tools only, never orders
+
+
+def test_footprint_split_poc_value_area_and_imbalance():
+    from indicators.orderflow.orderflow import footprint
+    bars = [Bar(100, 101, 99, 100.9, 1000)] * 5 + [Bar(105, 106, 104, 104.1, 300)] * 2   # buying at 100, selling at 105
+    fp = footprint(bars, rows=14)
+    assert sum(fp["buy"]) + sum(fp["sell"]) == pytest.approx(5 * 1000 + 2 * 300)
+    assert fp["val"] <= 100 <= fp["vah"] and 99 <= fp["poc_price"] <= 101
+    low_rows = range(0, 4)
+    assert sum(fp["buy"][r] for r in low_rows) > sum(fp["sell"][r] for r in low_rows)       # closes near the highs
+    by_colour = footprint(bars, rows=14, split="Candle colour")
+    assert sum(by_colour["sell"]) == pytest.approx(600)                                    # the red candles only
+
+
+def test_footprint_pine_never_recolours_candles_and_never_trades():
+    s = (HERE / "Footprint_Profile.pine").read_text(encoding="utf-8")
+    assert "barcolor(" not in s and "strategy(" not in s
+    for text in ('"Visible window", "Profile of"', 'input.timeframe("1"', 'input.int(40, "Price rows"',
+                 'input.float(70, "Value area %"', 'input.float(3.0, "Imbalance', "request.security_lower_tf"):
+        assert text in s, text

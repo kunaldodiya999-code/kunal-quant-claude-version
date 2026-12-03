@@ -1,0 +1,211 @@
+//@version=6
+indicator("Footprint Profile (executed volume)", shorttitle="Footprint", overlay=true, max_boxes_count=500, max_lines_count=500, max_labels_count=500, max_bars_back=5000)
+
+// ============================================================================
+// FOOTPRINT PROFILE  (owner, 4 Dec 2026 - our own version of an executed-volume footprint ladder)
+// ============================================================================
+//
+// What it shows: the volume that was TRADED (executed orders) at each price over a window of candles, split into
+// SELL (left, red) and BUY (right, green), with the POC (most traded price), the value area (VAH / VAL) and
+// diagonal imbalances. It is NOT the order book: Pine cannot see open (resting) orders.
+// How: every chart candle is opened up into lower-timeframe candles (1 minute by default). Each small candle's
+// volume is spread over its high-low range and split into buy / sell, either by where it CLOSED in its range
+// (default: close near the high = mostly buying) or by its colour. This is an estimate from candles, not tick data.
+// Candle colours of the chart are NOT changed. An index has no volume: use the FUTURES chart (owner rule).
+// Drawing / study tool only: it places no orders.
+// ============================================================================
+
+grpW = "WINDOW"
+anchor = input.string("Visible window", "Profile of", options=["Visible window", "Today", "Last N bars"], group=grpW, display=display.none)
+nBars = input.int(150, "N bars (when 'Last N bars')", minval=10, maxval=2000, group=grpW, display=display.none)
+ltfTf = input.timeframe("1", "Inside-candle data (lower timeframe)", group=grpW, display=display.none)
+splitMode = input.string("Close position", "Buy / sell split", options=["Close position", "Candle colour"], group=grpW, display=display.none)
+rows = input.int(40, "Price rows", minval=10, maxval=80, group=grpW, display=display.none)
+
+grpL = "LADDER"
+offsetBars = input.int(6, "Gap after the last candle (bars)", minval=0, maxval=100, group=grpL, display=display.none)
+widthBars = input.int(26, "Ladder width (bars)", minval=8, maxval=120, group=grpL, display=display.none)
+scaleMode = input.string("Linear", "Bar length", options=["Linear", "Square root"], group=grpL, display=display.none)
+showNums = input.bool(true, "Show the volume numbers", group=grpL, display=display.none)
+numMode = input.string("All rows", "Numbers on", options=["All rows", "Above-average rows", "POC only"], group=grpL, display=display.none)
+shortNums = input.bool(true, "Short numbers (1.5K, 2.3M)", group=grpL, display=display.none)
+
+grpA = "LEVELS AND IMBALANCES"
+vaPct = input.float(70, "Value area %", minval=50, maxval=95, step=5, group=grpA, display=display.none)
+showLevels = input.bool(true, "POC / VAH / VAL lines", group=grpA, display=display.none)
+extendLevels = input.bool(true, "Extend the lines across the window", group=grpA, display=display.none)
+showImb = input.bool(true, "Highlight imbalances", group=grpA, display=display.none)
+imbRatio = input.float(3.0, "Imbalance = at least x times the diagonal side", minval=1.5, maxval=10, step=0.5, group=grpA, display=display.none)
+
+grpC = "COLOURS AND OPACITY"
+colBuy = input.color(#26a69a, "Buy", group=grpC, inline="c", display=display.none)
+colSell = input.color(#ef5350, "Sell", group=grpC, inline="c", display=display.none)
+colPoc = input.color(#ffeb3b, "POC", group=grpC, inline="c2", display=display.none)
+colVa = input.color(#9e9e9e, "VAH / VAL", group=grpC, inline="c2", display=display.none)
+colNum = input.color(color.white, "Numbers", group=grpC, inline="c2", display=display.none)
+barOpacity = input.int(70, "Bar opacity %", minval=5, maxval=100, group=grpC, display=display.none)
+
+op(color c, int pct) => color.new(c, 100 - pct)
+
+// ------------------------------------------------------------------ which candles belong to the window
+var int dayStart = 0
+if timeframe.change("D")
+    dayStart := bar_index
+bool visOk = not na(chart.left_visible_bar_time) and chart.left_visible_bar_time > 0
+bool inWin = switch anchor
+    "Visible window" => visOk ? time >= chart.left_visible_bar_time and time <= chart.right_visible_bar_time : bar_index >= last_bar_index - nBars
+    "Today" => bar_index >= dayStart
+    => bar_index >= last_bar_index - nBars
+
+// ------------------------------------------------------------------ collect the small (lower-timeframe) candles
+bool ltfOk = timeframe.in_seconds(timeframe.period) >= timeframe.in_seconds(ltfTf)
+[lo_, lh_, ll_, lc_, lv_] = request.security_lower_tf(syminfo.tickerid, ltfOk ? ltfTf : timeframe.period, [open, high, low, close, volume])
+
+var array<float> sO = array.new<float>()
+var array<float> sH = array.new<float>()
+var array<float> sL = array.new<float>()
+var array<float> sC = array.new<float>()
+var array<float> sV = array.new<float>()
+var int kept = 0
+var float wHi = na
+var float wLo = na
+var int wLeft = na
+var int wRight = na
+const int CAP = 20000
+
+if inWin
+    if barstate.islast                                   // the live candle is re-read on every tick: drop its old part
+        while array.size(sV) > kept
+            array.pop(sO)
+            array.pop(sH)
+            array.pop(sL)
+            array.pop(sC)
+            array.pop(sV)
+    wHi := na(wHi) ? high : math.max(wHi, high)
+    wLo := na(wLo) ? low : math.min(wLo, low)
+    wLeft := na(wLeft) ? bar_index : wLeft
+    wRight := bar_index
+    int n = array.size(lv_)
+    if n > 0
+        for i = 0 to n - 1
+            if array.size(sV) < CAP
+                array.push(sO, array.get(lo_, i))
+                array.push(sH, array.get(lh_, i))
+                array.push(sL, array.get(ll_, i))
+                array.push(sC, array.get(lc_, i))
+                array.push(sV, nz(array.get(lv_, i)))
+    else if array.size(sV) < CAP
+        array.push(sO, open)
+        array.push(sH, high)
+        array.push(sL, low)
+        array.push(sC, close)
+        array.push(sV, nz(volume))
+    if not barstate.islast or barstate.isconfirmed
+        kept := array.size(sV)
+
+shortNum(float v) =>
+    not shortNums ? str.tostring(math.round(v)) : v >= 1e7 ? str.tostring(v / 1e6, "#.#") + "M" : v >= 1e6 ? str.tostring(v / 1e6, "#.##") + "M" : v >= 1e3 ? str.tostring(v / 1e3, "#.#") + "K" : str.tostring(math.round(v))
+
+// ------------------------------------------------------------------ build and draw the ladder (last bar only)
+var array<box> boxes = array.new<box>()
+var array<line> lines = array.new<line>()
+var array<label> labels = array.new<label>()
+if barstate.islast
+    for b in boxes
+        box.delete(b)
+    array.clear(boxes)
+    for ln in lines
+        line.delete(ln)
+    array.clear(lines)
+    for lb in labels
+        label.delete(lb)
+    array.clear(labels)
+    float step = (wHi - wLo) / rows
+    if not na(step) and step > 0 and array.size(sV) > 0
+        buyV = array.new_float(rows, 0.0)
+        sellV = array.new_float(rows, 0.0)
+        for i = 0 to array.size(sV) - 1
+            float o = array.get(sO, i)
+            float h = array.get(sH, i)
+            float l = array.get(sL, i)
+            float c = array.get(sC, i)
+            float v = array.get(sV, i)
+            float rng = h - l
+            float buyShare = splitMode == "Close position" ? (rng > 0 ? (c - l) / rng : 0.5) : (c > o ? 1.0 : c < o ? 0.0 : 0.5)
+            int a = math.max(0, math.min(rows - 1, int(math.floor((l - wLo) / step))))
+            int z = math.max(0, math.min(rows - 1, int(math.floor((h - wLo) / step))))
+            float each = v / (z - a + 1)
+            for r = a to z
+                array.set(buyV, r, array.get(buyV, r) + each * buyShare)
+                array.set(sellV, r, array.get(sellV, r) + each * (1 - buyShare))
+        // POC and value area
+        int poc = 0
+        float best = -1.0
+        float total = 0.0
+        float maxSide = 0.0
+        for r = 0 to rows - 1
+            float t = array.get(buyV, r) + array.get(sellV, r)
+            total += t
+            maxSide := math.max(maxSide, math.max(array.get(buyV, r), array.get(sellV, r)))
+            if t > best
+                best := t
+                poc := r
+        int vaHi = poc
+        int vaLo = poc
+        float acc = best
+        while acc < total * vaPct / 100 and (vaHi < rows - 1 or vaLo > 0)
+            float up = vaHi < rows - 1 ? array.get(buyV, vaHi + 1) + array.get(sellV, vaHi + 1) : -1.0
+            float dn = vaLo > 0 ? array.get(buyV, vaLo - 1) + array.get(sellV, vaLo - 1) : -1.0
+            if up >= dn
+                vaHi += 1
+                acc += up
+            else
+                vaLo -= 1
+                acc += dn
+        float avgRow = total / rows
+        int half = int(widthBars / 2)
+        int xc = wRight + offsetBars + half
+        array.push(lines, line.new(xc, wHi, xc, wLo, color=color.new(color.gray, 60), style=line.style_dotted))
+        for r = 0 to rows - 1
+            float b = array.get(buyV, r)
+            float s = array.get(sellV, r)
+            float top = wLo + step * (r + 1)
+            float bot = wLo + step * r
+            float rb = maxSide > 0 ? b / maxSide : 0.0
+            float rs = maxSide > 0 ? s / maxSide : 0.0
+            if scaleMode == "Square root"
+                rb := math.sqrt(rb)
+                rs := math.sqrt(rs)
+            int lb = b > 0 ? math.max(1, int(math.round(rb * half))) : 0
+            int ls = s > 0 ? math.max(1, int(math.round(rs * half))) : 0
+            bool inVa = r >= vaLo and r <= vaHi
+            int pct = inVa ? barOpacity : int(barOpacity * 0.6)
+            // diagonal imbalance: buying at this row vs selling one row lower (and the mirror)
+            bool buyImb = showImb and r > 0 and b > 0 and b >= imbRatio * array.get(sellV, r - 1)
+            bool sellImb = showImb and r < rows - 1 and s > 0 and s >= imbRatio * array.get(buyV, r + 1)
+            if ls > 0
+                array.push(boxes, box.new(xc - ls, top, xc, bot, bgcolor=op(colSell, pct), border_color=sellImb ? colSell : op(colSell, int(pct * 0.6)), border_width=sellImb ? 2 : 1))
+            if lb > 0
+                array.push(boxes, box.new(xc, top, xc + lb, bot, bgcolor=op(colBuy, pct), border_color=buyImb ? colBuy : op(colBuy, int(pct * 0.6)), border_width=buyImb ? 2 : 1))
+            if r == poc
+                array.push(boxes, box.new(xc - math.max(1, ls), top, xc + math.max(1, lb), bot, bgcolor=color.new(colPoc, 85), border_color=colPoc, border_width=2))
+            bool num = showNums and (b + s) > 0 and (numMode == "All rows" or (numMode == "Above-average rows" and b + s >= avgRow) or (numMode == "POC only" and r == poc))
+            if num
+                array.push(labels, label.new(xc, (top + bot) / 2, shortNum(s) + "  " + shortNum(b), style=label.style_label_center, color=color.new(color.black, 100), textcolor=r == poc ? colPoc : colNum, size=size.tiny, text_font_family=font.family_monospace))
+        if showLevels
+            int x0 = extendLevels ? wLeft : xc - half
+            int x1 = xc + half + 2
+            float pocP = wLo + step * (poc + 0.5)
+            float vahP = wLo + step * (vaHi + 1)
+            float valP = wLo + step * vaLo
+            array.push(lines, line.new(x0, pocP, x1, pocP, color=colPoc, width=1))
+            array.push(lines, line.new(x0, vahP, x1, vahP, color=colVa, width=1, style=line.style_dashed))
+            array.push(lines, line.new(x0, valP, x1, valP, color=colVa, width=1, style=line.style_dashed))
+            array.push(labels, label.new(x1, pocP, "POC " + str.tostring(pocP, format.mintick), style=label.style_label_left, color=color.new(color.black, 100), textcolor=colPoc, size=size.tiny))
+            array.push(labels, label.new(x1, vahP, "VAH " + str.tostring(vahP, format.mintick), style=label.style_label_left, color=color.new(color.black, 100), textcolor=colVa, size=size.tiny))
+            array.push(labels, label.new(x1, valP, "VAL " + str.tostring(valP, format.mintick), style=label.style_label_left, color=color.new(color.black, 100), textcolor=colVa, size=size.tiny))
+        float buyT = array.sum(buyV)
+        float sellT = array.sum(sellV)
+        array.push(labels, label.new(xc, wHi, "Buy " + shortNum(buyT) + " | Sell " + shortNum(sellT) + " | Delta " + (buyT >= sellT ? "+" : "-") + shortNum(math.abs(buyT - sellT)), style=label.style_label_down, color=color.new(color.black, 100), textcolor=buyT >= sellT ? colBuy : colSell, size=size.small))
+
+plot(na, "hidden", display=display.none)

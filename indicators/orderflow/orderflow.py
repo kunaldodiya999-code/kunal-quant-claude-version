@@ -75,4 +75,42 @@ def absorption(bars: Sequence[Bar], length: int = 20, mult: float = 2.5, wick_mi
     return out
 
 
-__all__ = ["Bar", "absorption", "hvn_zones", "profile"]
+def footprint(bars: Sequence[Bar], rows: int = 40, split: str = "Close position", va_pct: float = 70.0,
+              imb_ratio: float = 3.0) -> dict:
+    """Footprint_Profile.pine in Python: buy / sell volume per row, POC, value area, diagonal imbalances."""
+    lo, hi = min(b.low for b in bars), max(b.high for b in bars)
+    step = (hi - lo) / rows
+    buy, sell = [0.0] * rows, [0.0] * rows
+    for b in bars:
+        rng = b.high - b.low
+        if split == "Close position":
+            share = (b.close - b.low) / rng if rng > 0 else 0.5
+        else:
+            share = 1.0 if b.close > b.open else 0.0 if b.close < b.open else 0.5
+        a = max(0, min(rows - 1, int(math.floor((b.low - lo) / step))))
+        z = max(0, min(rows - 1, int(math.floor((b.high - lo) / step))))
+        each = b.volume / (z - a + 1)
+        for r in range(a, z + 1):
+            buy[r] += each * share
+            sell[r] += each * (1 - share)
+    tot = [x + y for x, y in zip(buy, sell)]
+    poc = max(range(rows), key=lambda r: (tot[r], -r))
+    hi_r = lo_r = poc
+    acc = tot[poc]
+    while acc < sum(tot) * va_pct / 100 and (hi_r < rows - 1 or lo_r > 0):
+        up = tot[hi_r + 1] if hi_r < rows - 1 else -1.0
+        dn = tot[lo_r - 1] if lo_r > 0 else -1.0
+        if up >= dn:
+            hi_r += 1
+            acc += up
+        else:
+            lo_r -= 1
+            acc += dn
+    buy_imb = [r for r in range(1, rows) if buy[r] > 0 and buy[r] >= imb_ratio * sell[r - 1]]
+    sell_imb = [r for r in range(rows - 1) if sell[r] > 0 and sell[r] >= imb_ratio * buy[r + 1]]
+    return {"low": lo, "step": step, "buy": buy, "sell": sell, "poc": poc, "va": (lo_r, hi_r),
+            "poc_price": lo + step * (poc + 0.5), "vah": lo + step * (hi_r + 1), "val": lo + step * lo_r,
+            "buy_imb": buy_imb, "sell_imb": sell_imb}
+
+
+__all__ = ["Bar", "absorption", "footprint", "hvn_zones", "profile"]
