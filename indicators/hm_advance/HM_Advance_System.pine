@@ -18,7 +18,8 @@ indicator("HM advance system", shorttitle="HM Adv", overlay=false, max_labels_co
 //   * opacity (0-100%) for the lines, the fill and the candle colours.
 // Defaults (owner 3 Dec 2026): no input values in the status line, no value labels on the price scale, compact
 // 15-minute block on the right (previous day's last 5 + all of today, 1 bar apart, about 1 inch after the
-// last candle; proper candles = box body over 2 bars + 1 px wick in the centre (or a compact 1-bar style), light grey for "mixed" so it shows on black);
+// last candle; 'Like the original' = every candle inside ONE future bar, placed by time, wick centred (fallbacks:
+// 2-bar box candles, or 1-bar line bodies), light grey for "mixed" so it shows on black);
 // H Bull tag green and H Bear tag red at 50% opacity, Bull / Bear tags at 100%; white text on all tags.
 // A drawing / study tool: it places no orders.
 // ============================================================================
@@ -34,7 +35,12 @@ htfEmaLen = input.int(9, "HTF price EMA length", minval=1, group=grpH, display=d
 htfWhich = input.string("Today + previous day's last candles", "Which HTF candles", options=["Today + previous day's last candles", "Last N candles"], group=grpH, display=display.none)
 prevDayBars = input.int(5, "Previous day's candles to add", minval=0, maxval=30, group=grpH, display=display.none)
 htfBars = input.int(30, "N (when 'Last N candles')", minval=2, maxval=60, group=grpH, display=display.none)
-candleStyle = input.string("Proper candles (2 bars each)", "HTF candle style", options=["Proper candles (2 bars each)", "Compact (1 bar each, line bodies)"], group=grpH, display=display.none)
+STYLE_TIME = "Like the original (1 bar each)"
+STYLE_PROPER = "Proper candles (2 bars each)"
+STYLE_LINE = "Compact (1 bar each, line bodies)"
+candleStyle = input.string(STYLE_TIME, "HTF candle style", options=[STYLE_TIME, STYLE_PROPER, STYLE_LINE], group=grpH, display=display.none)
+bodyFrac = input.int(70, "Body width (% of one bar, 'Like the original')", minval=30, maxval=95, group=grpH, display=display.none)
+mktHours = input.session("0915-1530", "Market hours (for 'Like the original')", group=grpH, display=display.none)
 bodyPx = input.int(4, "Compact style: body thickness (pixels)", minval=3, maxval=5, group=grpH, display=display.none)
 gapCol = input.color(#000000, "Gap between candles (your chart background)", group=grpH, display=display.none)
 offsetBars = input.int(9, "Gap after the last bar (bars, about 1 inch)", minval=0, maxval=100, group=grpH, display=display.none)
@@ -228,6 +234,25 @@ if timeframe.change(htf) and not na(hC[1])
         array.shift(aRw)
         array.shift(aT)
 
+// future bar times for the 'Like the original' style: inside the market hours, weekends skipped
+sessH1 = int(str.tonumber(str.substring(mktHours, 0, 2)))
+sessM1 = int(str.tonumber(str.substring(mktHours, 2, 4)))
+sessH2 = int(str.tonumber(str.substring(mktHours, 5, 7)))
+sessM2 = int(str.tonumber(str.substring(mktHours, 7, 9)))
+
+atClock(int t, int hh, int mm) =>
+    timestamp(syminfo.timezone, year(t, syminfo.timezone), month(t, syminfo.timezone), dayofmonth(t, syminfo.timezone), hh, mm)
+
+nextOpen(int t) =>
+    int d = atClock(t, sessH1, sessM1) + 86400000
+    while dayofweek(d, syminfo.timezone) == dayofweek.saturday or dayofweek(d, syminfo.timezone) == dayofweek.sunday
+        d += 86400000
+    d
+
+nextBar(int t, int step) =>
+    int n = t + step
+    n + step > atClock(n, sessH2, sessM2) ? nextOpen(n) : n
+
 pick(array<float> arr, float liveValue, bool live, int j) =>
     live ? liveValue : array.get(arr, j)
 
@@ -246,9 +271,11 @@ if barstate.islast
     array.clear(htfLines)
     if showHtf and not na(hC)
         int done = array.size(aC)
-        bool proper = candleStyle == "Proper candles (2 bars each)"
-        int bodyW = proper ? 2 : 1
-        int maxCount = math.max(0, int((480 - offsetBars) / bodyW) - 1)
+        bool timeMode = candleStyle == STYLE_TIME and timeframe.isintraday
+        bool proper = candleStyle == STYLE_PROPER
+        int slot = proper ? 2 : 1
+        string xm0 = timeMode ? xloc.bar_time : xloc.bar_index
+        int maxCount = timeMode ? 120 : math.max(0, int((480 - offsetBars) / slot) - 1)
         // which finished candles: today's + the previous day's last few (owner), or simply the last N
         int start = math.max(0, done - (htfBars - 1))
         if htfWhich == "Today + previous day's last candles"
@@ -258,6 +285,13 @@ if barstate.islast
                 first -= 1
             start := math.max(0, first - prevDayBars)
         int count = math.min(done - start, maxCount)
+        // 'Like the original': every candle sits inside ONE future bar of the chart (placed by time, so the wick can be
+        // in the middle of the bar); future bar times follow the market hours and skip weekends
+        int tfMs = timeframe.in_seconds(timeframe.period) * 1000
+        int tNext = time
+        if timeMode
+            for g = 1 to math.max(1, offsetBars)
+                tNext := nextBar(tNext, tfMs)
         int px = na
         float pE = na
         float pR = na
@@ -274,36 +308,49 @@ if barstate.islast
             float r = pick(aR, hR, live, j)
             float re = pick(aRe, hRe, live, j)
             float rw = pick(aRw, hRw, live, j)
-            int x0 = bar_index + offsetBars + k * bodyW
-            int xm = proper ? x0 + 1 : x0
+            int xL = 0
+            int xC = 0
+            int xR = 0
+            if timeMode
+                xC := tNext + int(tfMs / 2)
+                xL := tNext + int(tfMs * (100 - bodyFrac) / 200)
+                xR := tNext + int(tfMs * (100 + bodyFrac) / 200)
+                tNext := nextBar(tNext, tfMs)
+            else
+                int x0 = bar_index + offsetBars + k * slot
+                xL := x0
+                xR := proper ? x0 + 2 : x0
+                xC := proper ? x0 + 1 : x0
             bool hb = r > re and r > rw
             bool hs = r < re and r < rw
             color cc = hb ? colHtfUp : hs ? colHtfDn : colHtfMix
             // price chart: the 15-minute candle and its EMA
-            array.push(htfLines, line.new(xm, h, xm, l, color=op(cc, lineOpacity), width=1, force_overlay=true))
+            array.push(htfLines, line.new(xC, h, xC, l, xloc=xm0, color=op(cc, lineOpacity), width=1, force_overlay=true))
             float bodyTop = math.max(o, c)
             float bodyBot = math.min(o, c)
             if bodyTop - bodyBot < syminfo.mintick
                 bodyTop += syminfo.mintick
-            if proper
-                // a real box body over 2 bars with the wick in its centre (like a normal candle); a thin border in the
-                // chart's background colour keeps a clean gap between neighbouring candles
-                array.push(htfBoxes, box.new(x0, bodyTop, x0 + 2, bodyBot, border_color=gapCol, border_width=1, bgcolor=op(cc, lineOpacity), force_overlay=true))
+            if timeMode
+                array.push(htfBoxes, box.new(xL, bodyTop, xR, bodyBot, xloc=xloc.bar_time, border_color=op(cc, lineOpacity), border_width=1, bgcolor=op(cc, lineOpacity), force_overlay=true))
+            else if proper
+                // a real box body over 2 bars with the wick in its centre; a thin border in the chart's background
+                // colour keeps a clean gap between neighbouring candles
+                array.push(htfBoxes, box.new(xL, bodyTop, xR, bodyBot, border_color=gapCol, border_width=1, bgcolor=op(cc, lineOpacity), force_overlay=true))
             else
-                array.push(htfLines, line.new(xm, bodyTop, xm, bodyBot, color=op(cc, lineOpacity), width=bodyPx, force_overlay=true))
+                array.push(htfLines, line.new(xC, bodyTop, xC, bodyBot, color=op(cc, lineOpacity), width=bodyPx, force_overlay=true))
             if not na(px)
                 if showHtfEma
-                    array.push(htfLines, line.new(px, pE, xm, e, color=op(colHtfEma, lineOpacity), width=2, force_overlay=true))
+                    array.push(htfLines, line.new(px, pE, xC, e, xloc=xm0, color=op(colHtfEma, lineOpacity), width=2, force_overlay=true))
                 // this pane: the 15-minute HM
                 color rc = hb ? colUp : hs ? colDn : colMix
-                line rl = line.new(px, pR, xm, r, color=op(rc, lineOpacity), width=2)
-                line ml = line.new(px, 50, xm, 50, color=op(colLines, levelOpacity), width=1)
+                line rl = line.new(px, pR, xC, r, xloc=xm0, color=op(rc, lineOpacity), width=2)
+                line ml = line.new(px, 50, xC, 50, xloc=xm0, color=op(colLines, levelOpacity), width=1)
                 array.push(htfLines, rl)
                 array.push(htfLines, ml)
                 array.push(htfFills, linefill.new(rl, ml, (pR + r) / 2 >= 50 ? op(fillUp, fillOpacity) : op(fillDn, fillOpacity)))
-                array.push(htfLines, line.new(px, pRe, xm, re, color=op(colEma, lineOpacity), width=1))
-                array.push(htfLines, line.new(px, pRw, xm, rw, color=op(colWma, lineOpacity), width=2))
-            px := xm
+                array.push(htfLines, line.new(px, pRe, xC, re, xloc=xm0, color=op(colEma, lineOpacity), width=1))
+                array.push(htfLines, line.new(px, pRw, xC, rw, xloc=xm0, color=op(colWma, lineOpacity), width=2))
+            px := xC
             pE := e
             pR := r
             pRe := re

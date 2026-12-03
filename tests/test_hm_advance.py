@@ -52,7 +52,7 @@ def test_pine_has_the_owner_defaults_and_no_orders():
     s = PINE.read_text(encoding="utf-8")
     for text in ('indicator("HM advance system"', 'input.timeframe("15"', 'input.int(9, "RSI"', 'input.int(3, "EMA"',
                  'input.int(21, "WMA"', 'input.int(21, "VWMA"', 'input.float(60, "Upper"', 'input.float(40, "Lower"',
-                 'input.int(5, "Previous day\'s candles to add"', 'input.int(30, "N (when',  '"Proper candles (2 bars each)", "HTF candle style"', 'box.new(x0, bodyTop, x0 + 2, bodyBot', 'gapCol = input.color(#000000', 'colDivText = input.color(color.white', 'input.int(9, "Gap',
+                 'input.int(5, "Previous day\'s candles to add"', 'input.int(30, "N (when',  'STYLE_TIME = "Like the original (1 bar each)"', 'input.string(STYLE_TIME, "HTF candle style"', 'xloc=xloc.bar_time', 'input.session("0915-1530"', 'box.new(xL, bodyTop, xR, bodyBot', 'gapCol = input.color(#000000', 'colDivText = input.color(color.white', 'input.int(9, "Gap',
                  'input.int(100, "Bull / Bear tag opacity %"', 'colHidBull = input.color(#00e676', 'colHidBear = input.color(#ff1744',
                  'colHtfMix = input.color(#c8ccd4', 'input.int(50, "H Bull / H Bear tag opacity %"',
                  'input.int(9, "Pivot right"', 'input.int(60, "Bars between pivots', "force_overlay=true",
@@ -75,3 +75,21 @@ def test_no_zero_width_candle_boxes():
     # 3 Dec 2026: a zero-width box with a thick border drew huge overlapping blocks on the owner's chart
     s = PINE.read_text(encoding="utf-8")
     assert "box.new(xm, bodyTop, xm, bodyBot" not in s
+
+
+def test_future_bar_times_follow_market_hours_python_mirror():
+    # mirror of the Pine nextBar(): 3-minute bars, 09:15-15:30, weekends skipped
+    from datetime import datetime, timedelta
+    def next_bar(t, step=timedelta(minutes=3)):
+        n = t + step
+        close = n.replace(hour=15, minute=30)
+        if n + step > close:
+            d = n.replace(hour=9, minute=15) + timedelta(days=1)
+            while d.weekday() >= 5:
+                d += timedelta(days=1)
+            return d
+        return n
+    fri = datetime(2026, 12, 4, 15, 21)
+    assert next_bar(fri) == datetime(2026, 12, 4, 15, 24)
+    assert next_bar(datetime(2026, 12, 4, 15, 24)) == datetime(2026, 12, 4, 15, 27)
+    assert next_bar(datetime(2026, 12, 4, 15, 27)) == datetime(2026, 12, 7, 9, 15)     # Friday close -> Monday
