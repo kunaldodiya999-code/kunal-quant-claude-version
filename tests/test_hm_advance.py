@@ -52,7 +52,7 @@ def test_pine_has_the_owner_defaults_and_no_orders():
     s = PINE.read_text(encoding="utf-8")
     for text in ('indicator("HM advance system"', 'input.timeframe("15"', 'input.int(9, "RSI"', 'input.int(3, "EMA"',
                  'input.int(21, "WMA"', 'input.int(21, "VWMA"', 'input.float(60, "Upper"', 'input.float(40, "Lower"',
-                 'input.int(30, "Number of HTF bars', 'input.int(2, "Bars per HTF candle', 'input.int(4, "HTF candle body thickness', 'input.int(4, "Gap',
+                 'input.int(25, "Number of HTF bars', 'input.int(1, "Bars per HTF candle', 'input.int(3, "HTF candle body thickness', 'input.int(2, "Gap',
                  'input.int(100, "Bull / Bear tag opacity %"', 'colHidBull = input.color(#00e676', 'colHidBear = input.color(#ff1744',
                  'colHtfMix = input.color(#c8ccd4', 'input.int(50, "H Bull / H Bear tag opacity %"',
                  'input.int(9, "Pivot right"', 'input.int(60, "Bars between pivots', "force_overlay=true",
