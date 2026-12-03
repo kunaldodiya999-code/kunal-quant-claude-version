@@ -52,7 +52,7 @@ def test_pine_has_the_owner_defaults_and_no_orders():
     s = PINE.read_text(encoding="utf-8")
     for text in ('indicator("HM advance system"', 'input.timeframe("15"', 'input.int(9, "RSI"', 'input.int(3, "EMA"',
                  'input.int(21, "WMA"', 'input.int(21, "VWMA"', 'input.float(60, "Upper"', 'input.float(40, "Lower"',
-                 'input.int(5, "Previous day\'s candles to add"', 'input.int(30, "N (when', 'input.int(1, "Bars per HTF candle', 'input.int(4, "HTF candle body thickness (pixels)", minval=3, maxval=5', 'colDivText = input.color(color.white', 'input.int(9, "Gap',
+                 'input.int(5, "Previous day\'s candles to add"', 'input.int(30, "N (when',  '"Proper candles (2 bars each)", "HTF candle style"', 'box.new(x0, bodyTop, x0 + 2, bodyBot', 'gapCol = input.color(#000000', 'colDivText = input.color(color.white', 'input.int(9, "Gap',
                  'input.int(100, "Bull / Bear tag opacity %"', 'colHidBull = input.color(#00e676', 'colHidBear = input.color(#ff1744',
                  'colHtfMix = input.color(#c8ccd4', 'input.int(50, "H Bull / H Bear tag opacity %"',
                  'input.int(9, "Pivot right"', 'input.int(60, "Bars between pivots', "force_overlay=true",
@@ -69,3 +69,9 @@ def test_owner_defaults_3_dec_no_status_line_inputs_no_price_scale_labels():
     assert inputs and all("display=display.none" in ln for ln in inputs)
     plots = [ln for ln in s.splitlines() if re.match(r"^(p\w+ = )?plot(shape)?\(", ln)]
     assert plots and all("display.all - display.price_scale" in ln for ln in plots)
+
+
+def test_no_zero_width_candle_boxes():
+    # 3 Dec 2026: a zero-width box with a thick border drew huge overlapping blocks on the owner's chart
+    s = PINE.read_text(encoding="utf-8")
+    assert "box.new(xm, bodyTop, xm, bodyBot" not in s
