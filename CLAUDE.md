@@ -51,6 +51,11 @@
   0915-1530 + weekends skipped (nextBar); fallbacks: 2-bar box candles (bg-colour border gap), 1-bar line bodies.
   Never a zero-width box (draws huge blocks); gap 9 (~1 inch), mixed = light grey #c8ccd4 (not blue);
   inputs display.none, plots no price-scale labels; tags: Bull/Bear grey 100%, H Bull GREEN / H Bear RED at 50%; white text on all tags.
+  Hilega_Milega_Advance.pine (owner 4 Dec, 'make it exactly like the original', its code hidden -> rules read from 5
+  screenshots): copy of HM advance + RSI line AND fill colour = RSI vs EMA 3; candles not recoloured; small cyan/magenta
+  marks where RSI crosses EMA (force_overlay); HTF block: 4-colour candles, VWMA blue, yellow stepped RSI-50 price,
+  EMA green/red by slope, triangles on HTF RSI/EMA crosses, pane 50 line black, label 'HTF : 15 / arrow RSI';
+  divergence tags grey/white with black text. HM advance system stays as it is.
 - Bearish signal = BUY PUT (long premium). Never short-sell options.
 
 ## Other locked things

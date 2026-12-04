@@ -1,0 +1,506 @@
+//@version=6
+indicator("Hilega Milega Advance", shorttitle="HM Advance", overlay=false, max_labels_count=500, max_lines_count=500, max_boxes_count=500, max_bars_back=500)
+
+// ============================================================================
+// HILEGA MILEGA ADVANCE  (owner, 4 Dec 2026) - made to look and behave like the "Hilega Milega advance version" in the
+// owner's screenshots (its code is hidden, so the rules below were read from the pictures):
+//   * RSI line AND its fill colour: green when the RSI is above its EMA 3, red when below (not above / below 50);
+//   * 15-minute block: candles in 4 colours (green / red / dark blue / dark red), blue VWMA, yellow stepped line =
+//     the price at which the 15-minute RSI would be exactly 50, EMA coloured by its slope, green / red triangles
+//     where the 15-minute RSI crosses its EMA; in the pane the 15-minute HM with a black 50 line and "HTF : 15";
+//   * small cyan / magenta marks on the price candles where the RSI crosses its EMA; candles are not recoloured;
+//   * divergence tags grey (Bull / Bear) and white (H Bull / H Bear) with black text.
+// Built from HM advance system (same engine, same tests).
+// ============================================================================
+//
+// Built on the Hilega-Milega idea (Nitin Bhatia, NK Stock Talk): RSI 9 with an EMA 3 and a WMA 21 of the RSI.
+// Our own code, with extras:
+//   * RSI line colour: GREEN above both its EMA and WMA, RED below both, WHITE in between;
+//   * fill between the RSI and the 50 line (green above, red below), 60 / 40 / 50 lines, VWMA 21 of the RSI;
+//   * small rings where the RSI crosses 60, 50 or 40;
+//   * the HIGHER TIMEFRAME (15 min by default) drawn on the right of the last bar: its candles and price EMA on the
+//     PRICE chart (coloured by its HM state) and its HM (RSI, EMA, WMA, fill) in this pane;
+//   * candle colours on the price chart (two modes);
+//   * the PRICE at which the RSI would reach 80 / 60 / 50 / 40 / 20 (reverse RSI), as labels;
+//   * a small table; RSI divergences: regular and hidden, bullish and bearish;
+//   * opacity (0-100%) for the lines, the fill and the candle colours.
+// Defaults (owner 3 Dec 2026): no input values in the status line, no value labels on the price scale, compact
+// 15-minute block on the right (previous day's last 5 + all of today, 1 bar apart, about 1 inch after the
+// last candle; 'Like the original' = every candle inside ONE future bar, placed by time, wick centred (fallbacks:
+// 2-bar box candles, or 1-bar line bodies), light grey for "mixed" so it shows on black);
+// H Bull tag green and H Bear tag red at 50% opacity, Bull / Bear tags at 100%; white text on all tags.
+// A drawing / study tool: it places no orders.
+// ============================================================================
+
+op(color c, int pct) => color.new(c, 100 - pct)
+
+// ------------------------------------------------------------------ inputs
+grpH = "HIGHER TIMEFRAME (drawn on the right)"
+htf = input.timeframe("15", "Higher timeframe", group=grpH, display=display.none)
+showHtf = input.bool(true, "Show HTF HM & candles", group=grpH, display=display.none)
+showHtfEma = input.bool(true, "Show HTF EMA", group=grpH, display=display.none)
+htfEmaLen = input.int(9, "HTF price EMA length", minval=1, group=grpH, display=display.none)
+htfWhich = input.string("Today + previous day's last candles", "Which HTF candles", options=["Today + previous day's last candles", "Last N candles"], group=grpH, display=display.none)
+prevDayBars = input.int(5, "Previous day's candles to add", minval=0, maxval=30, group=grpH, display=display.none)
+htfBars = input.int(30, "N (when 'Last N candles')", minval=2, maxval=60, group=grpH, display=display.none)
+STYLE_TIME = "Like the original (1 bar each)"
+STYLE_PROPER = "Proper candles (2 bars each)"
+STYLE_LINE = "Compact (1 bar each, line bodies)"
+candleStyle = input.string(STYLE_TIME, "HTF candle style", options=[STYLE_TIME, STYLE_PROPER, STYLE_LINE], group=grpH, display=display.none)
+bodyFrac = input.int(70, "Body width (% of one bar, 'Like the original')", minval=30, maxval=95, group=grpH, display=display.none)
+mktHours = input.session("0915-1530", "Market hours (for 'Like the original')", group=grpH, display=display.none)
+bodyPx = input.int(4, "Compact style: body thickness (pixels)", minval=3, maxval=5, group=grpH, display=display.none)
+gapCol = input.color(#000000, "Gap between candles (your chart background)", group=grpH, display=display.none)
+offsetBars = input.int(9, "Gap after the last bar (bars, about 1 inch)", minval=0, maxval=100, group=grpH, display=display.none)
+
+grpB = "CANDLE COLOURS ON THE PRICE CHART"
+bcMode = input.string("Off", "Colour the price candles by", options=["Off", "RSI, EMA & WMA crossover", "RSI 50 & HM crossover"], group=grpB, display=display.none)
+bcNeutral = input.color(#131722, "Neutral", group=grpB, inline="bc", display=display.none)
+bcBull = input.color(#1b9e3e, "Bullish", group=grpB, inline="bc", display=display.none)
+bcBear = input.color(#9c1a2b, "Bearish", group=grpB, inline="bc", display=display.none)
+bcWeak = input.color(#2e2e7a, "Mixed", group=grpB, inline="bc", display=display.none)
+barOpacity = input.int(100, "Candle colour opacity %", minval=0, maxval=100, group=grpB, display=display.none)
+
+grpR = "RSI"
+src = input.source(close, "Source", group=grpR, display=display.none)
+rsiLen = input.int(9, "RSI", minval=2, group=grpR, inline="r1", display=display.none)
+emaLen = input.int(3, "EMA", minval=1, group=grpR, inline="r1", display=display.none)
+wmaLen = input.int(21, "WMA", minval=1, group=grpR, inline="r2", display=display.none)
+vwmaLen = input.int(21, "VWMA", minval=1, group=grpR, inline="r2", display=display.none)
+showVwma = input.bool(true, "Show VWMA", group=grpR, display=display.none)
+showRings = input.bool(true, "Rings where the RSI crosses 60 / 50 / 40", group=grpR, display=display.none)
+
+grpL = "LINES"
+upper = input.float(60, "Upper", group=grpL, inline="u", display=display.none)
+showUpper = input.bool(true, "", group=grpL, inline="u", display=display.none)
+lower = input.float(40, "Lower", group=grpL, inline="l", display=display.none)
+showLower = input.bool(true, "", group=grpL, inline="l", display=display.none)
+showMid = input.bool(true, "50 line", group=grpL, display=display.none)
+
+grpP = "PRICE FOR AN RSI LEVEL"
+showPrice = input.bool(false, "Show the price labels", group=grpP, display=display.none)
+lvlOffset = input.int(10, "Level labels: bars to the right", minval=0, maxval=200, group=grpP, display=display.none)
+mainOffset = input.int(2, "Main label: bars to the right", minval=0, maxval=200, group=grpP, display=display.none)
+l1on = input.bool(false, "Level 1", group=grpP, inline="p1", display=display.none)
+l1 = input.float(80, "", minval=1, maxval=99, group=grpP, inline="p1", display=display.none)
+l1c = input.color(color.new(#1b9e3e, 0), "", group=grpP, inline="p1", display=display.none)
+l2on = input.bool(false, "Level 2", group=grpP, inline="p2", display=display.none)
+l2 = input.float(60, "", minval=1, maxval=99, group=grpP, inline="p2", display=display.none)
+l2c = input.color(color.new(#00838f, 0), "", group=grpP, inline="p2", display=display.none)
+l3on = input.bool(false, "Level 3", group=grpP, inline="p3", display=display.none)
+l3 = input.float(50, "", minval=1, maxval=99, group=grpP, inline="p3", display=display.none)
+l3c = input.color(color.new(#9e9d24, 0), "", group=grpP, inline="p3", display=display.none)
+l4on = input.bool(false, "Level 4", group=grpP, inline="p4", display=display.none)
+l4 = input.float(40, "", minval=1, maxval=99, group=grpP, inline="p4", display=display.none)
+l4c = input.color(color.new(#e65100, 0), "", group=grpP, inline="p4", display=display.none)
+l5on = input.bool(false, "Level 5", group=grpP, inline="p5", display=display.none)
+l5 = input.float(20, "", minval=1, maxval=99, group=grpP, inline="p5", display=display.none)
+l5c = input.color(color.new(#b71c1c, 0), "", group=grpP, inline="p5", display=display.none)
+
+grpT = "TABLE"
+showTable = input.bool(false, "Show the table", group=grpT, display=display.none)
+tablePos = input.string("Bottom right", "Position", options=["Top right", "Top left", "Bottom right", "Bottom left", "Middle right"], group=grpT, display=display.none)
+tableSize = input.string("Small", "Size", options=["Tiny", "Small", "Normal", "Large"], group=grpT, display=display.none)
+
+grpD = "RSI DIVERGENCE"
+rangeMax = input.int(60, "Bars between pivots: max", minval=1, group=grpD, inline="rg", display=display.none)
+rangeMin = input.int(0, "min", minval=0, group=grpD, inline="rg", display=display.none)
+lbR = input.int(9, "Pivot right", minval=1, group=grpD, inline="pv", display=display.none)
+lbL = input.int(9, "left", minval=1, group=grpD, inline="pv", display=display.none)
+showRegBull = input.bool(true, "Regular bullish", group=grpD, inline="d1", display=display.none)
+showHidBull = input.bool(true, "Hidden bullish", group=grpD, inline="d1", display=display.none)
+showRegBear = input.bool(true, "Regular bearish", group=grpD, inline="d2", display=display.none)
+showHidBear = input.bool(true, "Hidden bearish", group=grpD, inline="d2", display=display.none)
+colRegBull = input.color(#9e9e9e, "Regular bull", group=grpD, inline="c1", display=display.none)
+colHidBull = input.color(color.white, "Hidden bull", group=grpD, inline="c1", display=display.none)
+colRegBear = input.color(#9e9e9e, "Regular bear", group=grpD, inline="c2", display=display.none)
+colHidBear = input.color(color.white, "Hidden bear", group=grpD, inline="c2", display=display.none)
+colDivText = input.color(color.black, "Text", group=grpD, display=display.none)
+regDivOpacity = input.int(100, "Bull / Bear tag opacity %", minval=0, maxval=100, group=grpD, display=display.none)
+hidDivOpacity = input.int(100, "H Bull / H Bear tag opacity %", minval=0, maxval=100, group=grpD, display=display.none)
+
+grpO = "LIKE THE ORIGINAL"
+colourRule = input.string("RSI vs its EMA", "RSI line and fill colour", options=["RSI vs its EMA", "RSI vs EMA and WMA"], group=grpO, display=display.none)
+showSignals = input.bool(true, "Small marks on the price candles where the RSI crosses its EMA", group=grpO, display=display.none)
+colSigUp = input.color(#18ffff, "Mark: RSI crosses above", group=grpO, inline="sg", display=display.none)
+colSigDn = input.color(#e040fb, "below", group=grpO, inline="sg", display=display.none)
+showHtfSignals = input.bool(true, "15-minute triangles where its RSI crosses its EMA", group=grpO, display=display.none)
+showHtfVwma = input.bool(true, "15-minute VWMA (blue)", group=grpO, display=display.none)
+showHtfLevel = input.bool(true, "15-minute 'RSI 50' price (yellow steps)", group=grpO, display=display.none)
+showHtfLabel = input.bool(true, "Label 'HTF : 15' with its RSI", group=grpO, display=display.none)
+colHtfDarkUp = input.color(#2e2e8f, "15-min candle: pull-back in an up move", group=grpO, inline="hc", display=display.none)
+colHtfDarkDn = input.color(#8b1a2b, "bounce in a down move", group=grpO, inline="hc", display=display.none)
+colHtfVw = input.color(#448aff, "15-min VWMA", group=grpO, inline="hl", display=display.none)
+colHtfLvl = input.color(#ffeb3b, "RSI 50 price", group=grpO, inline="hl", display=display.none)
+colHtfEmaUp = input.color(#00e676, "15-min EMA rising", group=grpO, inline="he", display=display.none)
+colHtfEmaDn = input.color(#ff1744, "falling", group=grpO, inline="he", display=display.none)
+colHtfMid = input.color(color.black, "15-min pane: 50 line", group=grpO, display=display.none)
+
+grpC = "COLOURS AND OPACITY"
+colUp = input.color(#00ff3b, "RSI above EMA and WMA", group=grpC, display=display.none)
+colDn = input.color(#ff1a1a, "RSI below EMA and WMA", group=grpC, display=display.none)
+colMix = input.color(color.white, "RSI in between", group=grpC, display=display.none)
+colEma = input.color(#ffeb3b, "EMA", group=grpC, inline="m", display=display.none)
+colWma = input.color(#ff00ff, "WMA", group=grpC, inline="m", display=display.none)
+colVwma = input.color(#448aff, "VWMA", group=grpC, inline="m", display=display.none)
+colHtfEma = input.color(#00e5ff, "HTF price EMA", group=grpC, inline="m2", display=display.none)
+colHtfUp = input.color(#00e676, "HTF candle HM bullish", group=grpC, inline="m2", display=display.none)
+colHtfDn = input.color(#ff1744, "HTF candle HM bearish", group=grpC, inline="m2", display=display.none)
+colHtfMix = input.color(#c8ccd4, "HTF candle mixed", group=grpC, inline="m2", display=display.none)
+fillUp = input.color(#008000, "Fill above 50", group=grpC, inline="f", display=display.none)
+fillDn = input.color(#8b0000, "Fill below 50", group=grpC, inline="f", display=display.none)
+colLines = input.color(color.white, "50 / 60 / 40 lines", group=grpC, inline="f", display=display.none)
+colRing = input.color(#5c6bc0, "Rings", group=grpC, inline="f", display=display.none)
+lineOpacity = input.int(100, "Line opacity %", minval=0, maxval=100, group=grpC, display=display.none)
+fillOpacity = input.int(45, "Fill opacity %", minval=0, maxval=100, group=grpC, display=display.none)
+levelOpacity = input.int(60, "50 / 60 / 40 line opacity %", minval=0, maxval=100, group=grpC, display=display.none)
+
+// ------------------------------------------------------------------ RSI and its averages
+chg = ta.change(src)
+upAvg = ta.rma(math.max(nz(chg), 0), rsiLen)
+dnAvg = ta.rma(math.max(-nz(chg), 0), rsiLen)
+rsi = ta.rsi(src, rsiLen)
+emaR = ta.ema(rsi, emaLen)
+wmaR = ta.wma(rsi, wmaLen)
+vwRaw = ta.vwma(rsi, vwmaLen)
+smRaw = ta.sma(rsi, vwmaLen)
+vwmaR = na(vwRaw) ? smRaw : vwRaw          // an index has no volume: plain average instead
+
+byEma = colourRule == "RSI vs its EMA"
+bull = byEma ? rsi > emaR : rsi > emaR and rsi > wmaR
+bear = byEma ? rsi < emaR : rsi < emaR and rsi < wmaR
+rsiCol = bull ? colUp : bear ? colDn : colMix
+
+pRsi = plot(rsi, "RSI", color=op(rsiCol, lineOpacity), linewidth=2, display=display.all - display.price_scale)
+pMid = plot(50, "50", color=showMid ? op(colLines, levelOpacity) : na, linewidth=1, display=display.all - display.price_scale)
+fill(pRsi, pMid, color=bull ? op(fillUp, fillOpacity) : bear ? op(fillDn, fillOpacity) : na, title="RSI fill")
+
+// small marks on the price candles where the RSI crosses its EMA (cyan above the candle / magenta below)
+sigUp = ta.crossover(rsi, emaR)
+sigDn = ta.crossunder(rsi, emaR)
+plotshape(showSignals and sigUp, "RSI crosses above its EMA", style=shape.triangleup, location=location.abovebar, color=colSigUp, size=size.tiny, force_overlay=true, display=display.all - display.price_scale)
+plotshape(showSignals and sigDn, "RSI crosses below its EMA", style=shape.triangledown, location=location.belowbar, color=colSigDn, size=size.tiny, force_overlay=true, display=display.all - display.price_scale)
+plot(emaR, "EMA", color=op(colEma, lineOpacity), linewidth=1, display=display.all - display.price_scale)
+plot(wmaR, "WMA", color=op(colWma, lineOpacity), linewidth=2, display=display.all - display.price_scale)
+plot(showVwma ? vwmaR : na, "VWMA", color=op(colVwma, lineOpacity), linewidth=2, display=display.all - display.price_scale)
+plot(showUpper ? upper : na, "Upper", color=op(colLines, levelOpacity), linewidth=1, style=plot.style_linebr, display=display.all - display.price_scale)
+plot(showLower ? lower : na, "Lower", color=op(colLines, levelOpacity), linewidth=1, style=plot.style_linebr, display=display.all - display.price_scale)
+
+crossUp = ta.cross(rsi, upper)
+cross50 = ta.cross(rsi, 50)
+crossLo = ta.cross(rsi, lower)
+crossLevel = crossUp ? upper : cross50 ? 50.0 : crossLo ? lower : na
+plotshape(showRings ? crossLevel : na, "Level cross", style=shape.circle, location=location.absolute, color=op(colRing, lineOpacity), size=size.tiny, display=display.all - display.price_scale)
+
+// ------------------------------------------------------------------ candle colours on the price chart
+hmUp = emaR > wmaR
+bcCol = switch bcMode
+    "RSI, EMA & WMA crossover" => rsi > emaR and hmUp ? bcBull : rsi < emaR and not hmUp ? bcBear : hmUp ? bcWeak : bcNeutral
+    "RSI 50 & HM crossover" => rsi > 50 and hmUp ? bcBull : rsi < 50 and not hmUp ? bcBear : bcWeak
+    => na
+barcolor(bcMode == "Off" ? na : op(bcCol, barOpacity))
+
+// ------------------------------------------------------------------ price needed for the RSI to reach a level (reverse RSI)
+priceFor(float level) =>
+    float rs = level / (100 - level)
+    float n = rsiLen
+    float upMove = rs * dnAvg * (n - 1) - upAvg * (n - 1)
+    upMove >= 0 ? src + upMove : src - (upAvg * (n - 1) / rs - dnAvg * (n - 1))
+
+var array<label> priceLabels = array.new<label>()
+if barstate.islast
+    for lb in priceLabels
+        label.delete(lb)
+    array.clear(priceLabels)
+    if showPrice
+        array.push(priceLabels, label.new(bar_index + mainOffset, rsi, "RSI " + str.tostring(rsi, "#.0") + " | " + str.tostring(src, format.mintick), style=label.style_label_left, color=op(rsiCol, 80), textcolor=color.white, size=size.small))
+        levels = array.from(l1, l2, l3, l4, l5)
+        ons = array.from(l1on, l2on, l3on, l4on, l5on)
+        cols = array.from(l1c, l2c, l3c, l4c, l5c)
+        for i = 0 to 4
+            if array.get(ons, i)
+                float lv = array.get(levels, i)
+                array.push(priceLabels, label.new(bar_index + lvlOffset, lv, str.tostring(lv, "#") + ": " + str.tostring(priceFor(lv), format.mintick), style=label.style_label_left, color=array.get(cols, i), textcolor=color.white, size=size.small))
+
+// ------------------------------------------------------------------ higher timeframe (e.g. 15 min), drawn on the right
+// On the PRICE chart: the 15-minute candles (green = HM bullish, red = HM bearish, blue = mixed) with their price EMA.
+// In this PANE: the 15-minute HM (RSI line coloured like the main one, its EMA and WMA, fill against 50).
+htfData() =>
+    float r = ta.rsi(close, rsiLen)
+    float re = ta.ema(r, emaLen)
+    float rw = ta.wma(r, wmaLen)
+    float ch = ta.change(close)
+    float u = ta.rma(math.max(nz(ch), 0), rsiLen)
+    float d = ta.rma(math.max(-nz(ch), 0), rsiLen)
+    float lvl50 = close + (d - u) * (rsiLen - 1)        // the close that would put this RSI exactly on 50
+    float vwp = ta.vwma(close, vwmaLen)
+    float smp = ta.sma(close, vwmaLen)
+    [open, high, low, close, ta.ema(close, htfEmaLen), r, re, rw, time, na(vwp) ? smp : vwp, lvl50]
+
+[hO, hH, hL, hC, hE, hR, hRe, hRw, hT, hV, hLv] = request.security(syminfo.tickerid, htf, htfData(), lookahead=barmerge.lookahead_off)
+
+dayKey(int t) =>
+    year(t, syminfo.timezone) * 10000 + month(t, syminfo.timezone) * 100 + dayofmonth(t, syminfo.timezone)
+
+var array<float> aO = array.new<float>()
+var array<float> aH = array.new<float>()
+var array<float> aL = array.new<float>()
+var array<float> aC = array.new<float>()
+var array<float> aE = array.new<float>()
+var array<float> aR = array.new<float>()
+var array<float> aRe = array.new<float>()
+var array<float> aRw = array.new<float>()
+var array<float> aV = array.new<float>()
+var array<float> aLv = array.new<float>()
+var array<int> aT = array.new<int>()
+if timeframe.change(htf) and not na(hC[1])
+    array.push(aO, hO[1])
+    array.push(aH, hH[1])
+    array.push(aL, hL[1])
+    array.push(aC, hC[1])
+    array.push(aE, hE[1])
+    array.push(aR, hR[1])
+    array.push(aRe, hRe[1])
+    array.push(aRw, hRw[1])
+    array.push(aV, hV[1])
+    array.push(aLv, hLv[1])
+    array.push(aT, hT[1])
+    if array.size(aC) > 60
+        array.shift(aO)
+        array.shift(aH)
+        array.shift(aL)
+        array.shift(aC)
+        array.shift(aE)
+        array.shift(aR)
+        array.shift(aRe)
+        array.shift(aRw)
+        array.shift(aV)
+        array.shift(aLv)
+        array.shift(aT)
+
+// future bar times for the 'Like the original' style: inside the market hours, weekends skipped
+sessH1 = int(str.tonumber(str.substring(mktHours, 0, 2)))
+sessM1 = int(str.tonumber(str.substring(mktHours, 2, 4)))
+sessH2 = int(str.tonumber(str.substring(mktHours, 5, 7)))
+sessM2 = int(str.tonumber(str.substring(mktHours, 7, 9)))
+
+atClock(int t, int hh, int mm) =>
+    timestamp(syminfo.timezone, year(t, syminfo.timezone), month(t, syminfo.timezone), dayofmonth(t, syminfo.timezone), hh, mm)
+
+nextOpen(int t) =>
+    int d = atClock(t, sessH1, sessM1) + 86400000
+    while dayofweek(d, syminfo.timezone) == dayofweek.saturday or dayofweek(d, syminfo.timezone) == dayofweek.sunday
+        d += 86400000
+    d
+
+nextBar(int t, int step) =>
+    int n = t + step
+    n + step > atClock(n, sessH2, sessM2) ? nextOpen(n) : n
+
+// Pine needs xloc to be a fixed value in each call, so every line has two versions: by time or by bar number
+lineOnPrice(bool byTime, int x1, float y1, int x2, float y2, color col, int w) =>
+    byTime ? line.new(x1, y1, x2, y2, xloc=xloc.bar_time, color=col, width=w, force_overlay=true) : line.new(x1, y1, x2, y2, xloc=xloc.bar_index, color=col, width=w, force_overlay=true)
+
+lineInPane(bool byTime, int x1, float y1, int x2, float y2, color col, int w) =>
+    byTime ? line.new(x1, y1, x2, y2, xloc=xloc.bar_time, color=col, width=w) : line.new(x1, y1, x2, y2, xloc=xloc.bar_index, color=col, width=w)
+
+markOnPrice(bool byTime, int x, float y, bool up, color col) =>
+    byTime ? label.new(x, y, "", xloc=xloc.bar_time, style=up ? label.style_triangleup : label.style_triangledown, color=col, size=size.tiny, force_overlay=true) : label.new(x, y, "", xloc=xloc.bar_index, style=up ? label.style_triangleup : label.style_triangledown, color=col, size=size.tiny, force_overlay=true)
+
+pick(array<float> arr, float liveValue, bool live, int j) =>
+    live ? liveValue : array.get(arr, j)
+
+var array<box> htfBoxes = array.new<box>()
+var array<line> htfLines = array.new<line>()
+var array<linefill> htfFills = array.new<linefill>()
+var array<label> htfLabels = array.new<label>()
+if barstate.islast
+    for b in htfBoxes
+        box.delete(b)
+    array.clear(htfBoxes)
+    for lf in htfFills
+        linefill.delete(lf)
+    array.clear(htfFills)
+    for lb in htfLabels
+        label.delete(lb)
+    array.clear(htfLabels)
+    for ln in htfLines
+        line.delete(ln)
+    array.clear(htfLines)
+    if showHtf and not na(hC)
+        int done = array.size(aC)
+        bool timeMode = candleStyle == STYLE_TIME and timeframe.isintraday
+        bool proper = candleStyle == STYLE_PROPER
+        int slot = proper ? 2 : 1
+        int maxCount = timeMode ? 120 : math.max(0, int((480 - offsetBars) / slot) - 1)
+        // which finished candles: today's + the previous day's last few (owner), or simply the last N
+        int start = math.max(0, done - (htfBars - 1))
+        if htfWhich == "Today + previous day's last candles"
+            int today = dayKey(hT)
+            int first = done
+            while first > 0 and dayKey(array.get(aT, first - 1)) == today
+                first -= 1
+            start := math.max(0, first - prevDayBars)
+        int count = math.min(done - start, maxCount)
+        // 'Like the original': every candle sits inside ONE future bar of the chart (placed by time, so the wick can be
+        // in the middle of the bar); future bar times follow the market hours and skip weekends
+        int tfMs = timeframe.in_seconds(timeframe.period) * 1000
+        int tNext = time
+        if timeMode
+            for g = 1 to math.max(1, offsetBars)
+                tNext := nextBar(tNext, tfMs)
+        int px = na
+        float pE = na
+        float pR = na
+        float pRe = na
+        float pRw = na
+        float pV = na
+        float pLv = na
+        float lastR = na
+        float prevR = na
+        int lastX = na
+        for k = 0 to count
+            bool live = k == count
+            int j = done - count + k
+            float o = pick(aO, hO, live, j)
+            float h = pick(aH, hH, live, j)
+            float l = pick(aL, hL, live, j)
+            float c = pick(aC, hC, live, j)
+            float e = pick(aE, hE, live, j)
+            float r = pick(aR, hR, live, j)
+            float re = pick(aRe, hRe, live, j)
+            float rw = pick(aRw, hRw, live, j)
+            float vw = pick(aV, hV, live, j)
+            float lv = pick(aLv, hLv, live, j)
+            int xL = 0
+            int xC = 0
+            int xR = 0
+            if timeMode
+                xC := tNext + int(tfMs / 2)
+                xL := tNext + int(tfMs * (100 - bodyFrac) / 200)
+                xR := tNext + int(tfMs * (100 + bodyFrac) / 200)
+                tNext := nextBar(tNext, tfMs)
+            else
+                int x0 = bar_index + offsetBars + k * slot
+                xL := x0
+                xR := proper ? x0 + 2 : x0
+                xC := proper ? x0 + 1 : x0
+            bool hb = byEma ? r > re : r > re and r > rw
+            bool hs = byEma ? r < re : r < re and r < rw
+            bool emaUp = re > rw
+            // 4 colours like the original: strong up / strong down / pull-back in an up move / bounce in a down move
+            color cc = r > re and emaUp ? colHtfUp : r < re and not emaUp ? colHtfDn : emaUp ? colHtfDarkUp : colHtfDarkDn
+            // price chart: the 15-minute candle and its EMA
+            array.push(htfLines, lineOnPrice(timeMode, xC, h, xC, l, op(cc, lineOpacity), 1))
+            float bodyTop = math.max(o, c)
+            float bodyBot = math.min(o, c)
+            if bodyTop - bodyBot < syminfo.mintick
+                bodyTop += syminfo.mintick
+            if timeMode
+                array.push(htfBoxes, box.new(xL, bodyTop, xR, bodyBot, xloc=xloc.bar_time, border_color=op(cc, lineOpacity), border_width=1, bgcolor=op(cc, lineOpacity), force_overlay=true))
+            else if proper
+                // a real box body over 2 bars with the wick in its centre; a thin border in the chart's background
+                // colour keeps a clean gap between neighbouring candles
+                array.push(htfBoxes, box.new(xL, bodyTop, xR, bodyBot, border_color=gapCol, border_width=1, bgcolor=op(cc, lineOpacity), force_overlay=true))
+            else
+                array.push(htfLines, line.new(xC, bodyTop, xC, bodyBot, color=op(cc, lineOpacity), width=bodyPx, force_overlay=true))
+            if showHtfSignals and not na(pR)
+                if pR <= pRe and r > re
+                    array.push(htfLabels, markOnPrice(timeMode, xC, h + (h - l) * 0.6 + syminfo.mintick * 4, true, op(colHtfUp, lineOpacity)))
+                if pR >= pRe and r < re
+                    array.push(htfLabels, markOnPrice(timeMode, xC, l - (h - l) * 0.6 - syminfo.mintick * 4, false, op(colHtfDn, lineOpacity)))
+            if not na(px)
+                if showHtfEma
+                    array.push(htfLines, lineOnPrice(timeMode, px, pE, xC, e, op(e >= pE ? colHtfEmaUp : colHtfEmaDn, lineOpacity), 2))
+                if showHtfVwma and not na(pV) and not na(vw)
+                    array.push(htfLines, lineOnPrice(timeMode, px, pV, xC, vw, op(colHtfVw, lineOpacity), 2))
+                if showHtfLevel and not na(pLv) and not na(lv)
+                    array.push(htfLines, lineOnPrice(timeMode, px, pLv, xC, pLv, op(colHtfLvl, lineOpacity), 2))
+                    array.push(htfLines, lineOnPrice(timeMode, xC, pLv, xC, lv, op(colHtfLvl, lineOpacity), 2))
+                // this pane: the 15-minute HM
+                color rc = hb ? colUp : hs ? colDn : colMix
+                line rl = lineInPane(timeMode, px, pR, xC, r, op(rc, lineOpacity), 2)
+                line ml = lineInPane(timeMode, px, 50.0, xC, 50.0, op(colHtfMid, 100), 2)
+                array.push(htfLines, rl)
+                array.push(htfLines, ml)
+                array.push(htfFills, linefill.new(rl, ml, hb ? op(fillUp, fillOpacity) : hs ? op(fillDn, fillOpacity) : color.new(color.white, 100)))
+                array.push(htfLines, lineInPane(timeMode, px, pRe, xC, re, op(colEma, lineOpacity), 1))
+                array.push(htfLines, lineInPane(timeMode, px, pRw, xC, rw, op(colWma, lineOpacity), 2))
+            px := xC
+            pE := e
+            prevR := pR
+            pR := r
+            pRe := re
+            pRw := rw
+            pV := vw
+            pLv := lv
+            lastR := r
+            lastX := xC
+        // "HTF : 15" and its RSI with an arrow (like the original), to the right of the block
+        if showHtfLabel and not na(lastX)
+            bool rising = na(prevR) or lastR >= prevR
+            color tc = rising ? colHtfEmaUp : colHtfEmaDn
+            string txt = "HTF : " + htf + "\n🍀 : " + (rising ? "▲ " : "▼ ") + str.tostring(lastR, "#.00")
+            int lx = timeMode ? lastX + tfMs * 4 : lastX + 4
+            if timeMode
+                array.push(htfLabels, label.new(lx, lastR, txt, xloc=xloc.bar_time, style=label.style_label_left, color=color.new(color.black, 100), textcolor=tc, size=size.small))
+            else
+                array.push(htfLabels, label.new(lx, lastR, txt, xloc=xloc.bar_index, style=label.style_label_left, color=color.new(color.black, 100), textcolor=tc, size=size.small))
+
+// ------------------------------------------------------------------ RSI divergence
+plFound = not na(ta.pivotlow(rsi, lbL, lbR))
+phFound = not na(ta.pivothigh(rsi, lbL, lbR))
+barsPl = ta.barssince(plFound[1])
+barsPh = ta.barssince(phFound[1])
+inRangePl = rangeMin <= barsPl and barsPl <= rangeMax
+inRangePh = rangeMin <= barsPh and barsPh <= rangeMax
+rsiP = rsi[lbR]
+prevPlRsi = ta.valuewhen(plFound, rsiP, 1)
+prevPlLow = ta.valuewhen(plFound, low[lbR], 1)
+prevPlBar = ta.valuewhen(plFound, bar_index - lbR, 1)
+prevPhRsi = ta.valuewhen(phFound, rsiP, 1)
+prevPhHigh = ta.valuewhen(phFound, high[lbR], 1)
+prevPhBar = ta.valuewhen(phFound, bar_index - lbR, 1)
+
+regBull = plFound and inRangePl and rsiP > prevPlRsi and low[lbR] < prevPlLow
+hidBull = plFound and inRangePl and rsiP < prevPlRsi and low[lbR] > prevPlLow
+regBear = phFound and inRangePh and rsiP < prevPhRsi and high[lbR] > prevPhHigh
+hidBear = phFound and inRangePh and rsiP > prevPhRsi and high[lbR] < prevPhHigh
+
+drawDiv(bool ok, int x1, float y1, float y2, color c, string txt, bool bullish, int pct) =>
+    if ok
+        line.new(x1, y1, bar_index - lbR, y2, color=op(c, pct), width=2)
+        label.new(bar_index - lbR, y2, txt, style=bullish ? label.style_label_up : label.style_label_down, color=op(c, pct), textcolor=colDivText, size=size.small)
+
+drawDiv(showRegBull and regBull, prevPlBar, prevPlRsi, rsiP, colRegBull, "Bull", true, regDivOpacity)
+drawDiv(showHidBull and hidBull, prevPlBar, prevPlRsi, rsiP, colHidBull, "H Bull", true, hidDivOpacity)
+drawDiv(showRegBear and regBear, prevPhBar, prevPhRsi, rsiP, colRegBear, "Bear", false, regDivOpacity)
+drawDiv(showHidBear and hidBear, prevPhBar, prevPhRsi, rsiP, colHidBear, "H Bear", false, hidDivOpacity)
+
+rsiUp50 = ta.crossover(rsi, 50)
+rsiDn50 = ta.crossunder(rsi, 50)
+alertcondition(rsiUp50 and hmUp, "HM bullish", "HM advance system: RSI above 50 with EMA above WMA on {{ticker}}")
+alertcondition(rsiDn50 and not hmUp, "HM bearish", "HM advance system: RSI below 50 with EMA below WMA on {{ticker}}")
+alertcondition(regBull or hidBull, "Bullish divergence", "HM advance system: bullish RSI divergence on {{ticker}}")
+alertcondition(regBear or hidBear, "Bearish divergence", "HM advance system: bearish RSI divergence on {{ticker}}")
+
+// ------------------------------------------------------------------ table
+tPos = switch tablePos
+    "Top right" => position.top_right
+    "Top left" => position.top_left
+    "Bottom left" => position.bottom_left
+    "Middle right" => position.middle_right
+    => position.bottom_right
+tSize = switch tableSize
+    "Tiny" => size.tiny
+    "Normal" => size.normal
+    "Large" => size.large
+    => size.small
+var table tb = table.new(tPos, 2, 7, bgcolor=color.new(#131722, 15), border_width=1, border_color=color.new(color.gray, 70))
+if barstate.islast and showTable
+    status = bull and hmUp ? "Bullish" : bear and not hmUp ? "Bearish" : "Mixed"
+    names = array.from("RSI", "EMA " + str.tostring(emaLen), "WMA " + str.tostring(wmaLen), "VWMA " + str.tostring(vwmaLen), "HTF RSI", "HTF RSI EMA", "State")
+    vals = array.from(str.tostring(rsi, "#.00"), str.tostring(emaR, "#.00"), str.tostring(wmaR, "#.00"), str.tostring(vwmaR, "#.00"), str.tostring(hR, "#.00"), str.tostring(hRe, "#.00"), status)
+    for i = 0 to 6
+        table.cell(tb, 0, i, array.get(names, i), text_color=color.white, text_size=tSize)
+        table.cell(tb, 1, i, array.get(vals, i), text_color=i == 6 ? (status == "Bullish" ? colUp : status == "Bearish" ? colDn : colMix) : color.white, text_size=tSize)

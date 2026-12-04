@@ -101,3 +101,32 @@ def test_xloc_is_never_a_variable():
     s = PINE.read_text(encoding="utf-8")
     for m in re.finditer(r"xloc\s*=\s*([\w.]+)", s):
         assert m.group(1) in ("xloc.bar_time", "xloc.bar_index"), m.group(0)
+
+
+ORIG = Path(__file__).resolve().parents[1] / "indicators" / "hm_advance" / "Hilega_Milega_Advance.pine"
+
+
+def test_hilega_milega_advance_follows_the_original_pictures():
+    import re
+    s = ORIG.read_text(encoding="utf-8")
+    assert 'indicator("Hilega Milega Advance"' in s and "strategy(" not in s
+    assert 'input.string("RSI vs its EMA", "RSI line and fill colour"' in s            # colour by RSI vs EMA 3
+    assert "fill(pRsi, pMid, color=bull ?" in s                                         # fill follows the line colour
+    assert 'bcMode = input.string("Off"' in s                                          # candles not recoloured
+    assert 'colHidBull = input.color(color.white' in s and 'colDivText = input.color(color.black' in s
+    assert "sigUp = ta.crossover(rsi, emaR)" in s and "force_overlay=true" in s
+    assert "lvl50 = close + (d - u) * (rsiLen - 1)" in s and 'colHtfMid = input.color(color.black' in s
+    for m in re.finditer(r"xloc\s*=\s*([\w.]+)", s):
+        assert m.group(1) in ("xloc.bar_time", "xloc.bar_index")
+    assert "box.new(xm, bodyTop, xm, bodyBot" not in s
+    inputs = [ln for ln in s.splitlines() if re.match(r"^\w+ = input\.\w+\(", ln)]
+    assert all("display=display.none" in ln for ln in inputs)
+
+
+def test_rsi_50_price_line_is_the_reverse_rsi_at_50():
+    closes = wave()
+    r, up, dn = rsi_parts(closes)
+    lvl = closes[-1] + (dn[-1] - up[-1]) * (9 - 1)
+    assert lvl == pytest.approx(price_for(50, closes[-1], up[-1], dn[-1]))
+    r2, _, _ = rsi_parts(closes + [lvl])
+    assert r2[-1] == pytest.approx(50, abs=1e-6)
